@@ -35,6 +35,8 @@ type JoinedPack struct {
 
 type settings struct {
 	MinecraftDir string       `json:"minecraftDir"`
+	MSClientID   string       `json:"msClientId,omitempty"` // overrides the built-in Microsoft app ID
+	MemoryMB     int          `json:"memoryMB,omitempty"`
 	Host         HostConfig   `json:"host"`
 	Packs        []JoinedPack `json:"packs"`
 }
@@ -58,6 +60,97 @@ type App struct {
 	job     job
 	share   *http.Server
 	sharing *HostConfig
+
+	login       *loginState
+	loginCancel context.CancelFunc
+	gameRunning bool
+}
+
+// loginState is a Microsoft sign-in in progress (or its failure).
+type loginState struct {
+	UserCode string `json:"userCode"`
+	URL      string `json:"url"`
+	Pending  bool   `json:"pending"`
+	Error    string `json:"error"`
+}
+
+// clientID is the Microsoft app ID to sign in with. Having one switches the
+// launcher to standalone mode: it signs in and starts Minecraft itself
+// instead of handing over to the official launcher.
+func (a *App) clientID() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if id := strings.TrimSpace(a.set.MSClientID); id != "" {
+		return id
+	}
+	return msClientID
+}
+
+// gameRoot is where standalone mode keeps the game, libraries and Java.
+func (a *App) gameRoot() string { return filepath.Join(a.dir, "game") }
+
+func (a *App) memoryMB() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.set.MemoryMB >= 1024 {
+		return a.set.MemoryMB
+	}
+	return 4096
+}
+
+func (a *App) startLogin() error {
+	id := a.clientID()
+	if id == "" {
+		return errors.New("this build has no Microsoft app ID, so it cannot sign in")
+	}
+	a.mu.Lock()
+	if a.login != nil && a.login.Pending {
+		a.mu.Unlock()
+		return nil
+	}
+	a.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 16*time.Minute)
+	d, err := startDeviceLogin(ctx, id)
+	if err != nil {
+		cancel()
+		return err
+	}
+	st := &loginState{UserCode: d.UserCode, URL: d.URL, Pending: true}
+	a.mu.Lock()
+	a.login, a.loginCancel = st, cancel
+	a.mu.Unlock()
+	go func() {
+		defer cancel()
+		var acc *Account
+		ms, err := waitDeviceLogin(ctx, id, d)
+		if err == nil {
+			acc, err = minecraftLogin(ctx, ms)
+		}
+		if err == nil {
+			err = saveAccount(a.dir, acc)
+		}
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if a.login != st {
+			return // cancelled or superseded
+		}
+		if err != nil {
+			st.Pending, st.Error = false, err.Error()
+			return
+		}
+		a.login = nil
+	}()
+	return nil
+}
+
+func (a *App) logout() {
+	a.mu.Lock()
+	if a.loginCancel != nil {
+		a.loginCancel()
+	}
+	a.login = nil
+	a.mu.Unlock()
+	os.Remove(accountPath(a.dir))
 }
 
 func newApp() *App {
@@ -129,6 +222,7 @@ func (a *App) syncPack(id string, selectIt bool, pr Progress) (*Pack, error) {
 	}
 	mcDir := a.set.MinecraftDir
 	a.mu.Unlock()
+	standalone := a.clientID() != ""
 	if url == "" {
 		return nil, errors.New("unknown pack")
 	}
@@ -146,11 +240,31 @@ func (a *App) syncPack(id string, selectIt bool, pr Progress) (*Pack, error) {
 		return nil, err
 	}
 	pr.log("Mods in sync: %d downloaded, %d removed, %d already up to date", res.Downloaded, res.Removed, res.Unchanged)
-	if err := ensureLoader(mcDir, pack, func(s string) { pr.log("%s", s) }); err != nil {
+	root, java := mcDir, ""
+	if standalone {
+		root = a.gameRoot()
+		// Forge-style installers need Java; use the one this game version runs on.
+		if (pack.Loader == "forge" || pack.Loader == "neoforge") && !versionInstalled(root, pack.VersionID) {
+			spec, err := loadVersion(root, pack.Minecraft)
+			if err != nil {
+				return nil, err
+			}
+			component := ""
+			if spec.JavaVersion != nil {
+				component = spec.JavaVersion.Component
+			}
+			if java, err = ensureJava(root, component, pr); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if err := ensureLoader(root, pack, java, func(s string) { pr.log("%s", s) }); err != nil {
 		return nil, err
 	}
-	if err := writeProfile(mcDir, pack, dir, selectIt); err != nil {
-		return nil, err
+	if !standalone {
+		if err := writeProfile(mcDir, pack, dir, selectIt); err != nil {
+			return nil, err
+		}
 	}
 	a.mu.Lock()
 	jp := a.remember(pack, url)
@@ -162,6 +276,9 @@ func (a *App) syncPack(id string, selectIt bool, pr Progress) (*Pack, error) {
 
 // play syncs a joined pack and (optionally) opens the Minecraft Launcher.
 func (a *App) play(id string, launch bool, pr Progress) (string, error) {
+	if clientID := a.clientID(); clientID != "" {
+		return a.playStandalone(id, clientID, launch, pr)
+	}
 	pack, err := a.syncPack(id, true, pr)
 	if err != nil {
 		return "", err
@@ -175,6 +292,57 @@ func (a *App) play(id string, launch bool, pr Progress) (string, error) {
 		}
 	}
 	return note, nil
+}
+
+// playStandalone syncs a pack, downloads the game if needed and starts
+// Minecraft directly as the signed-in player.
+func (a *App) playStandalone(id, clientID string, launch bool, pr Progress) (string, error) {
+	var acc *Account
+	if launch {
+		a.mu.Lock()
+		running := a.gameRunning
+		a.mu.Unlock()
+		if running {
+			return "", errors.New("Minecraft is already running")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		var err error
+		if acc, err = freshAccount(ctx, a.dir, clientID); err != nil {
+			if errors.Is(err, errSignInAgain) {
+				os.Remove(accountPath(a.dir))
+			}
+			return "", err
+		}
+	}
+	pack, err := a.syncPack(id, true, pr)
+	if err != nil {
+		return "", err
+	}
+	if !launch {
+		return "Synced.", nil
+	}
+	root, dir := a.gameRoot(), a.instanceDir(pack.ID)
+	plan, err := prepareGame(root, pack.VersionID, pr)
+	if err != nil {
+		return "", err
+	}
+	pr.log("Starting Minecraft %s as %s", pack.VersionID, acc.Name)
+	cmdline := gameCommand(root, dir, plan, Player{Name: acc.Name, UUID: acc.UUID, Token: acc.AccessToken}, a.memoryMB())
+	_, exited, err := startGame(cmdline, dir)
+	if err != nil {
+		return "", err
+	}
+	a.mu.Lock()
+	a.gameRunning = true
+	a.mu.Unlock()
+	go func() {
+		<-exited
+		a.mu.Lock()
+		a.gameRunning = false
+		a.mu.Unlock()
+	}()
+	return "Minecraft is starting. Have fun, " + acc.Name + ".", nil
 }
 
 // autoSync brings every joined pack up to date, as done when the app opens.
@@ -297,7 +465,22 @@ func (a *App) state() map[string]any {
 	j := a.job
 	j.Log = append([]string{}, j.Log...)
 	_, mcErr := os.Stat(mc)
+	standalone := strings.TrimSpace(a.set.MSClientID) != "" || msClientID != ""
+	var account any
+	if acc := loadAccount(a.dir); acc != nil && standalone {
+		account = map[string]string{"name": acc.Name}
+	}
+	var login any
+	if a.login != nil {
+		login = *a.login
+	}
+	memory := a.set.MemoryMB
+	if memory < 1024 {
+		memory = 4096
+	}
 	return map[string]any{
+		"standalone": standalone, "account": account, "login": login, "gameRunning": a.gameRunning,
+		"memoryMB": memory, "msClientId": a.set.MSClientID, "builtInClientId": msClientID != "",
 		"version": version, "appName": appName, "minecraftDir": mc, "minecraftDirFound": mcErr == nil,
 		"versions": append([]VersionInfo{}, listVersions(mc)...), "profiles": append([]LauncherProfile{}, readProfiles(mc)...),
 		"host": host, "sharing": a.sharing != nil, "shareURLs": urls,
@@ -366,6 +549,22 @@ func (a *App) uiHandler(token string) http.Handler {
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		a.set.MinecraftDir = d
+		return nil, a.save()
+	})
+	api("login", func(map[string]any) (any, error) { return nil, a.startLogin() })
+	api("logout", func(map[string]any) (any, error) { a.logout(); return nil, nil })
+	api("settings", func(b map[string]any) (any, error) {
+		id := strings.TrimSpace(str(b, "msClientId"))
+		if id != "" && !isSafeName(id) {
+			return nil, errors.New("that does not look like a Microsoft app ID")
+		}
+		mem, _ := b["memoryMB"].(float64)
+		if mem < 1024 || mem > 65536 {
+			return nil, errors.New("memory must be between 1024 and 65536 MB")
+		}
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		a.set.MSClientID, a.set.MemoryMB = id, int(mem)
 		return nil, a.save()
 	})
 	api("join", func(b map[string]any) (any, error) { return a.join(str(b, "url")) })

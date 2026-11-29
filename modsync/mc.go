@@ -301,7 +301,8 @@ func versionInstalled(mcDir, id string) bool {
 
 // ensureLoader makes sure pack.VersionID exists in the official launcher.
 // It may adjust pack.VersionID to the id the loader's installer really uses.
-func ensureLoader(mcDir string, pack *Pack, log func(string)) error {
+// java, when set, is used to run Forge/NeoForge installers.
+func ensureLoader(mcDir string, pack *Pack, java string, log func(string)) error {
 	if pack.VersionID != "" && versionInstalled(mcDir, pack.VersionID) {
 		return nil
 	}
@@ -338,12 +339,12 @@ func ensureLoader(mcDir string, pack *Pack, log func(string)) error {
 		pack.VersionID = j.ID
 		return writeFileAtomic(filepath.Join(dir, j.ID+".json"), data)
 	case "forge", "neoforge":
-		return installForge(mcDir, pack, log)
+		return installForge(mcDir, pack, java, log)
 	}
 	return fmt.Errorf("unknown mod loader %q", pack.Loader)
 }
 
-func installForge(mcDir string, pack *Pack, log func(string)) error {
+func installForge(mcDir string, pack *Pack, java string, log func(string)) error {
 	var url, flag string
 	v := pack.LoaderVersion
 	if pack.Loader == "forge" {
@@ -358,7 +359,9 @@ func installForge(mcDir string, pack *Pack, log func(string)) error {
 		flag = "--install-client"
 	}
 	manual := fmt.Sprintf("Install %s %s for Minecraft %s yourself (run its installer once), then press Play again.", pack.Loader, v, pack.Minecraft)
-	java := findJava(mcDir)
+	if java == "" {
+		java = findJava(mcDir)
+	}
 	if java == "" {
 		return errors.New("no Java found to run the " + pack.Loader + " installer. " + manual)
 	}

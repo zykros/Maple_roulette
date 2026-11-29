@@ -243,3 +243,40 @@ func TestExport(t *testing.T) {
 		t.Fatal(res, err)
 	}
 }
+
+func TestMavenPathAndRules(t *testing.T) {
+	cases := map[string]string{
+		"net.fabricmc:fabric-loader:0.16.9":        "net/fabricmc/fabric-loader/0.16.9/fabric-loader-0.16.9.jar",
+		"org.lwjgl:lwjgl:3.3.3:natives-linux":      "org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3-natives-linux.jar",
+		"net.minecraft:client:1.20.1:mappings@txt": "net/minecraft/client/1.20.1/client-1.20.1-mappings.txt",
+	}
+	for in, want := range cases {
+		if got, err := mavenPath(in); err != nil || got != want {
+			t.Errorf("mavenPath(%q) = %q, %v", in, got, err)
+		}
+	}
+	for _, bad := range []string{"a:b", "..:x:1", "a:../../x:1", "a:b:c:d:e", "a:b:1/../../2"} {
+		if p, err := mavenPath(bad); err == nil {
+			t.Errorf("mavenPath(%q) should fail, got %q", bad, p)
+		}
+	}
+	var rules []rule
+	json.Unmarshal([]byte(`[{"action":"allow"},{"action":"disallow","os":{"name":"`+osName()+`"}}]`), &rules)
+	if rulesAllow(rules) {
+		t.Error("a disallow rule for this OS should win")
+	}
+	json.Unmarshal([]byte(`[{"action":"allow","os":{"name":"not-this-os"}}]`), &rules)
+	if rulesAllow(rules) {
+		t.Error("an allow rule for another OS should not apply")
+	}
+	json.Unmarshal([]byte(`[{"action":"allow","features":{"is_demo_user":true}}]`), &rules)
+	if rulesAllow(rules) {
+		t.Error("feature-gated entries are never enabled")
+	}
+	args := expandArgs([]json.RawMessage{json.RawMessage(`"--a"`),
+		json.RawMessage(`{"rules":[{"action":"allow","features":{"is_demo_user":true}}],"value":"--demo"}`),
+		json.RawMessage(`{"rules":[{"action":"allow","os":{"name":"` + osName() + `"}}],"value":["--b","--c"]}`)})
+	if strings.Join(args, " ") != "--a --b --c" {
+		t.Errorf("expandArgs = %v", args)
+	}
+}
