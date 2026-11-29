@@ -10,6 +10,8 @@ It is one program with no installer and no dependencies. Running it opens its wi
 
 - **Standalone** (when the build has a Microsoft app ID, see below): friends sign in with Microsoft inside The Psychos, and it downloads Minecraft, Java and the mod loader and starts the game itself. Nothing else needs to be installed.
 - **Hand-off** (builds without an app ID): The Psychos prepares everything and adds a profile to the official Minecraft Launcher, where the game is started as usual.
+  - **On Windows**, The Psychos downloads its own copy of Mojang's official launcher on first use and keeps it, with its own data, in the settings folder under `minecraft-launcher`. Friends do not need the Minecraft Launcher installed; they sign in once in that copy and press Play. Tick **Use the Minecraft Launcher already installed on this computer** in settings to use an installed launcher instead.
+  - **On macOS and Linux**, it uses the installed Minecraft Launcher.
 
 ### Getting a Microsoft app ID
 

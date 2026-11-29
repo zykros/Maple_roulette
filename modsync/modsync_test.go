@@ -280,3 +280,72 @@ func TestMavenPathAndRules(t *testing.T) {
 		t.Errorf("expandArgs = %v", args)
 	}
 }
+
+func TestPortableLauncher(t *testing.T) {
+	program := "MZ" + strings.Repeat("x", 600<<10)
+	serve := program
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(serve)) }))
+	defer srv.Close()
+	oldURL, oldSupported := portableLauncherURL, portableSupported
+	portableLauncherURL, portableSupported = srv.URL, true
+	defer func() { portableLauncherURL, portableSupported = oldURL, oldSupported }()
+
+	// A web page in place of the program is refused and nothing is kept.
+	dir := filepath.Join(t.TempDir(), "minecraft-launcher")
+	serve = "<html>moved</html>"
+	if _, err := ensurePortableLauncher(dir, Progress{}); err == nil || exists(portableExe(dir)) {
+		t.Fatalf("a non-program download must be rejected, err=%v", err)
+	}
+	serve = program
+	exe, err := ensurePortableLauncher(dir, Progress{})
+	if err != nil || read(t, exe) != program {
+		t.Fatal("launcher not downloaded:", err)
+	}
+	serve = "MZ changed" + strings.Repeat("y", 600<<10)
+	if _, err := ensurePortableLauncher(dir, Progress{}); err != nil || read(t, exe) != program {
+		t.Fatal("an existing launcher should be kept, not downloaded again")
+	}
+
+	// In portable mode a synced pack's profile and loader go into the
+	// private launcher's data folder, never the player's own .minecraft.
+	hostDir := t.TempDir()
+	write(t, filepath.Join(hostDir, "mods", "a.jar"), "a")
+	sc := NewScanner()
+	sc.ModrinthAPI = ""
+	cfg := HostConfig{Name: "Port", GameDir: hostDir, Loader: "vanilla", Minecraft: "1.21.1"}
+	if err := cfg.normalize(); err != nil {
+		t.Fatal(err)
+	}
+	share := httptest.NewServer(shareHandler(cfg, sc))
+	defer share.Close()
+	own := t.TempDir()
+	a := &App{dir: t.TempDir(), scanner: sc}
+	a.set.MinecraftDir = own
+	jp, err := a.join(share.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !a.portable() {
+		t.Fatal("portable mode should be the default where supported")
+	}
+	if _, err := a.syncPack(jp.ID, true, Progress{}); err != nil {
+		t.Fatal(err)
+	}
+	profiles := read(t, filepath.Join(portableData(a.portableDir()), "launcher_profiles.json"))
+	if !strings.Contains(profiles, `"name": "Port"`) || !strings.Contains(profiles, `"lastVersionId": "1.21.1"`) {
+		t.Fatalf("profile missing from the portable launcher:\n%s", profiles)
+	}
+	if entries, _ := os.ReadDir(own); len(entries) != 0 {
+		t.Fatalf("the player's own launcher folder must stay untouched, found %v", entries)
+	}
+
+	// Opting out, or having a Microsoft app ID, turns portable mode off.
+	a.set.UseInstalledLauncher = true
+	if a.portable() {
+		t.Fatal("opt-out should disable portable mode")
+	}
+	a.set.UseInstalledLauncher, a.set.MSClientID = false, "some-app-id"
+	if a.portable() {
+		t.Fatal("standalone mode should take precedence over portable mode")
+	}
+}

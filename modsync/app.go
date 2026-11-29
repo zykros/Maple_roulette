@@ -34,11 +34,14 @@ type JoinedPack struct {
 }
 
 type settings struct {
-	MinecraftDir string       `json:"minecraftDir"`
-	MSClientID   string       `json:"msClientId,omitempty"` // overrides the built-in Microsoft app ID
-	MemoryMB     int          `json:"memoryMB,omitempty"`
-	Host         HostConfig   `json:"host"`
-	Packs        []JoinedPack `json:"packs"`
+	MinecraftDir string `json:"minecraftDir"`
+	MSClientID   string `json:"msClientId,omitempty"` // overrides the built-in Microsoft app ID
+	MemoryMB     int    `json:"memoryMB,omitempty"`
+	// UseInstalledLauncher opts out of the private Minecraft Launcher copy
+	// on Windows and uses the one the player installed instead.
+	UseInstalledLauncher bool         `json:"useInstalledLauncher,omitempty"`
+	Host                 HostConfig   `json:"host"`
+	Packs                []JoinedPack `json:"packs"`
 }
 
 type job struct {
@@ -85,6 +88,19 @@ func (a *App) clientID() string {
 	}
 	return msClientID
 }
+
+// portable reports whether Play uses this app's private copy of the
+// Minecraft Launcher (Windows, hand-off mode) rather than an installed one.
+func (a *App) portable() bool {
+	if !portableSupported || a.clientID() != "" {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return !a.set.UseInstalledLauncher
+}
+
+func (a *App) portableDir() string { return filepath.Join(a.dir, "minecraft-launcher") }
 
 // gameRoot is where standalone mode keeps the game, libraries and Java.
 func (a *App) gameRoot() string { return filepath.Join(a.dir, "game") }
@@ -223,6 +239,9 @@ func (a *App) syncPack(id string, selectIt bool, pr Progress) (*Pack, error) {
 	mcDir := a.set.MinecraftDir
 	a.mu.Unlock()
 	standalone := a.clientID() != ""
+	if a.portable() {
+		mcDir = portableData(a.portableDir())
+	}
 	if url == "" {
 		return nil, errors.New("unknown pack")
 	}
@@ -243,9 +262,15 @@ func (a *App) syncPack(id string, selectIt bool, pr Progress) (*Pack, error) {
 	root, java := mcDir, ""
 	if standalone {
 		root = a.gameRoot()
-		// Forge-style installers need Java; use the one this game version runs on.
-		if (pack.Loader == "forge" || pack.Loader == "neoforge") && !versionInstalled(root, pack.VersionID) {
-			spec, err := loadVersion(root, pack.Minecraft)
+	}
+	// Forge-style installers need Java. Use one that is already around, or
+	// download Mojang's own runtime for this game version.
+	if (pack.Loader == "forge" || pack.Loader == "neoforge") && !versionInstalled(root, pack.VersionID) {
+		if !standalone {
+			java = findJava(mcDir)
+		}
+		if java == "" {
+			spec, err := loadVersion(a.gameRoot(), pack.Minecraft)
 			if err != nil {
 				return nil, err
 			}
@@ -253,7 +278,7 @@ func (a *App) syncPack(id string, selectIt bool, pr Progress) (*Pack, error) {
 			if spec.JavaVersion != nil {
 				component = spec.JavaVersion.Component
 			}
-			if java, err = ensureJava(root, component, pr); err != nil {
+			if java, err = ensureJava(a.gameRoot(), component, pr); err != nil {
 				return nil, err
 			}
 		}
@@ -282,6 +307,24 @@ func (a *App) play(id string, launch bool, pr Progress) (string, error) {
 	pack, err := a.syncPack(id, true, pr)
 	if err != nil {
 		return "", err
+	}
+	if a.portable() {
+		if !launch {
+			return "Synced.", nil
+		}
+		dir := a.portableDir()
+		firstTime := !fileExists(portableExe(dir))
+		if _, err := ensurePortableLauncher(dir, pr); err != nil {
+			return "", err
+		}
+		if err := startPortableLauncher(dir); err != nil {
+			return "", fmt.Errorf("could not open the Minecraft Launcher: %w", err)
+		}
+		pr.log("Opened the Minecraft Launcher")
+		if firstTime {
+			return "The Minecraft Launcher is opening. It sets itself up the first time; sign in with Microsoft there, then press Play.", nil
+		}
+		return "The Minecraft Launcher is opening. Press Play there.", nil
 	}
 	note := fmt.Sprintf("Ready. In the Minecraft Launcher pick the profile “%s” and press Play.", pack.Name)
 	if launch {
@@ -480,7 +523,9 @@ func (a *App) state() map[string]any {
 	}
 	return map[string]any{
 		"standalone": standalone, "account": account, "login": login, "gameRunning": a.gameRunning,
-		"memoryMB": memory, "msClientId": a.set.MSClientID, "builtInClientId": msClientID != "",
+		"portableAvailable": portableSupported && !standalone, "portable": portableSupported && !standalone && !a.set.UseInstalledLauncher,
+		"useInstalledLauncher": a.set.UseInstalledLauncher,
+		"memoryMB":             memory, "msClientId": a.set.MSClientID, "builtInClientId": msClientID != "",
 		"version": version, "appName": appName, "minecraftDir": mc, "minecraftDirFound": mcErr == nil,
 		"versions": append([]VersionInfo{}, listVersions(mc)...), "profiles": append([]LauncherProfile{}, readProfiles(mc)...),
 		"host": host, "sharing": a.sharing != nil, "shareURLs": urls,
@@ -565,6 +610,7 @@ func (a *App) uiHandler(token string) http.Handler {
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		a.set.MSClientID, a.set.MemoryMB = id, int(mem)
+		a.set.UseInstalledLauncher, _ = b["useInstalledLauncher"].(bool)
 		return nil, a.save()
 	})
 	api("join", func(b map[string]any) (any, error) { return a.join(str(b, "url")) })
