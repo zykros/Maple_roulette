@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>modsync</title>
+<style>
+  :root {
+    --bg: #14171a; --panel: #1d2226; --line: #2e363c; --text: #e8ecee; --dim: #94a0a8;
+    --accent: #5fbf5a; --accent-ink: #0c1a0b; --warn: #e0a84a; --bad: #e8736b;
+  }
+  @media (prefers-color-scheme: light) {
+    :root { --bg: #f3f5f4; --panel: #fff; --line: #d6dcda; --text: #1a2024; --dim: #5d6a72;
+      --accent: #2f8f2a; --accent-ink: #fff; --warn: #9a6a10; --bad: #b83a31; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 64px; }
+  header { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
+  h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
+  h2 { font-size: 16px; margin: 0 0 10px; }
+  .dim { color: var(--dim); }
+  .small { font-size: 13px; }
+  nav { display: flex; gap: 4px; margin-left: auto; }
+  nav button { background: none; color: var(--dim); border: 1px solid transparent; }
+  nav button.on { color: var(--text); border-color: var(--line); background: var(--panel); }
+  section.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    padding: 16px; margin-bottom: 14px; }
+  button { font: inherit; padding: 7px 14px; border-radius: 7px; border: 1px solid var(--line);
+    background: var(--panel); color: var(--text); cursor: pointer; }
+  button:hover { border-color: var(--dim); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  button:disabled { opacity: .5; cursor: default; }
+  input[type=text], input[type=number], select { font: inherit; width: 100%; padding: 7px 10px; border-radius: 7px;
+    border: 1px solid var(--line); background: var(--bg); color: var(--text); min-width: 0; }
+  label.field { display: block; margin-bottom: 12px; }
+  label.field > span { display: block; font-size: 13px; color: var(--dim); margin-bottom: 3px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .row > input[type=text] { flex: 1 1 220px; }
+  .grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0 10px; }
+  .checks label { margin-right: 16px; white-space: nowrap; }
+  .pack { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 12px 0; border-top: 1px solid var(--line); }
+  .pack:first-of-type { border-top: 0; }
+  .pack .info { flex: 1 1 220px; min-width: 0; }
+  .pack .name { font-weight: 600; overflow-wrap: anywhere; }
+  .msg { margin-top: 10px; overflow-wrap: anywhere; }
+  .msg.bad { color: var(--bad); } .msg.good { color: var(--accent); } .msg.warn { color: var(--warn); }
+  progress { width: 100%; height: 8px; accent-color: var(--accent); }
+  pre { background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 10px; margin: 10px 0 0;
+    max-height: 220px; overflow: auto; font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  code.url { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; overflow-wrap: anywhere; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>modsync</h1>
+    <span class="dim small" id="ver"></span>
+    <nav>
+      <button id="tab-play" class="on">Play</button>
+      <button id="tab-share">Share my mods</button>
+    </nav>
+  </header>
+
+  <div id="view-play">
+    <section class="card">
+      <h2>Your packs</h2>
+      <div id="packs"></div>
+      <p class="dim small" id="nopacks">No packs yet. Paste the address a friend sent you below.</p>
+      <div class="row" style="margin-top:12px">
+        <input type="text" id="join-url" placeholder="Pack address, e.g. http://192.168.1.20:25580" autocomplete="off">
+        <button id="join-btn">Add pack</button>
+      </div>
+      <div class="msg bad" id="join-msg" hidden></div>
+    </section>
+
+    <section class="card" id="job" hidden>
+      <h2 id="job-title"></h2>
+      <progress id="job-bar" max="1" value="0"></progress>
+      <div class="msg" id="job-note" hidden></div>
+      <pre id="job-log"></pre>
+    </section>
+
+    <section class="card">
+      <h2>How it works</h2>
+      <p class="dim small" style="margin:0">
+        Each pack gets its own game folder, so your own mods and worlds are never touched. Pressing Play downloads
+        what changed, installs the right mod loader, and adds a profile with the pack's name to the official
+        Minecraft Launcher, where you log in and start the game as usual. Close the Minecraft Launcher before
+        pressing Play, or it may overwrite the new profile. Only add packs from people you trust: mods are programs.
+      </p>
+      <label class="field" style="margin:12px 0 0"><span>Minecraft Launcher data folder</span>
+        <div class="row"><input type="text" id="mc-dir"><button id="mc-dir-save">Save</button></div>
+      </label>
+      <div class="msg warn small" id="mc-dir-msg" hidden></div>
+    </section>
+  </div>
+
+  <div id="view-share" hidden>
+    <section class="card">
+      <h2>What to share</h2>
+      <label class="field" id="profile-field"><span>Launcher profile you play with (fills in the fields below)</span>
+        <select id="h-profile"></select></label>
+      <label class="field"><span>Game folder (the one containing <b>mods</b>)</span>
+        <input type="text" id="h-dir"></label>
+      <label class="field"><span>Installed version you play with</span>
+        <select id="h-version"></select></label>
+      <div class="grid3">
+        <label class="field"><span>Mod loader</span>
+          <select id="h-loader"><option>fabric</option><option>quilt</option><option>forge</option><option>neoforge</option><option>vanilla</option></select></label>
+        <label class="field"><span>Minecraft version</span><input type="text" id="h-mc" placeholder="1.21.1"></label>
+        <label class="field"><span>Loader version</span><input type="text" id="h-lv" placeholder="0.16.9"></label>
+      </div>
+      <label class="field"><span>Pack name your friends will see</span><input type="text" id="h-name" maxlength="60"></label>
+      <div class="checks field">
+        <span class="dim small" style="display:block;margin-bottom:3px">Also share (mods are always shared)</span>
+        <label><input type="checkbox" value="config"> config</label>
+        <label><input type="checkbox" value="resourcepacks"> resource packs</label>
+        <label><input type="checkbox" value="shaderpacks"> shader packs</label>
+      </div>
+      <label class="field"><input type="checkbox" id="h-strict"> Exact match: move friends' extra mods out of the way</label>
+      <div class="row">
+        <button id="h-preview">Check my mods</button>
+        <span class="dim small" id="h-preview-out"></span>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Share live from this computer</h2>
+      <p class="dim small" style="margin-top:0">Friends always get exactly what is in your folder right now, for as
+        long as this app stays open. Works on the same network as-is; over the internet, forward the port on your
+        router or use a tunnel/VPN such as Tailscale or playit.gg and give friends that address instead.</p>
+      <div class="row">
+        <label class="small dim">Port <input type="number" id="h-port" min="1024" max="65535" style="width:96px"></label>
+        <button class="primary" id="h-share">Start sharing</button>
+        <button id="h-stop" hidden>Stop sharing</button>
+      </div>
+      <div id="h-urls" class="msg" hidden></div>
+    </section>
+
+    <section class="card">
+      <h2>Or publish a copy to a website</h2>
+      <p class="dim small" style="margin-top:0">Writes <b>pack.json</b> plus any mods that are not on Modrinth into a
+        folder. Upload it anywhere that serves files (GitHub Pages, a VPS, a bucket) and share that address. Export
+        again whenever you change mods.</p>
+      <div class="row">
+        <input type="text" id="h-export-dir" placeholder="Folder to export into">
+        <button id="h-export">Export</button>
+      </div>
+    </section>
+    <div class="msg" id="h-msg" hidden></div>
+  </div>
+</main>
+
+<script>
+const token = location.hash.slice(1);
+const $ = id => document.getElementById(id);
+let state = null, hostLoaded = false;
+
+async function api(path, body) {
+  const r = await fetch('/api/' + path, {
+    method: body ? 'POST' : 'GET',
+    headers: { 'X-Token': token, 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const j = await r.json().catch(() => ({ error: 'Lost contact with modsync. Is it still running?' }));
+  if (!r.ok) throw new Error(j.error || 'Request failed');
+  return j;
+}
+function el(tag, props, ...kids) {
+  const e = Object.assign(document.createElement(tag), props || {});
+  for (const k of kids) e.append(k);
+  return e;
+}
+function show(node, text, cls) {
+  node.hidden = !text; node.textContent = text || '';
+  node.className = 'msg ' + (cls || '');
+}
+function fmtBytes(n) {
+  return n > 1 << 30 ? (n / (1 << 30)).toFixed(1) + ' GB' : (n / (1 << 20)).toFixed(1) + ' MB';
+}
+
+function setTab(share) {
+  $('view-play').hidden = share; $('view-share').hidden = !share;
+  $('tab-play').classList.toggle('on', !share); $('tab-share').classList.toggle('on', share);
+}
+$('tab-play').onclick = () => setTab(false);
+$('tab-share').onclick = () => setTab(true);
+
+function renderPacks() {
+  const box = $('packs');
+  box.replaceChildren();
+  $('nopacks').hidden = state.packs.length > 0;
+  for (const p of state.packs) {
+    const play = el('button', { className: 'primary', textContent: 'Sync & Play', disabled: state.job.running });
+    const sync = el('button', { textContent: 'Sync only', disabled: state.job.running });
+    const rm = el('button', { textContent: 'Remove', disabled: state.job.running });
+    play.onclick = () => start(p.id, true);
+    sync.onclick = () => start(p.id, false);
+    rm.onclick = async () => {
+      if (confirm('Stop following "' + p.name + '"? Its game folder is kept on disk.')) {
+        await api('remove', { id: p.id }); refresh();
+      }
+    };
+    const meta = `${p.loader} ${p.minecraft} · ${p.mods} mods` +
+      (p.lastSync ? ' · synced ' + new Date(p.lastSync).toLocaleString() : ' · not synced yet');
+    box.append(el('div', { className: 'pack' },
+      el('div', { className: 'info' },
+        el('div', { className: 'name', textContent: p.name }),
+        el('div', { className: 'dim small', textContent: meta })),
+      el('div', { className: 'row' }, play, sync, rm)));
+  }
+}
+function renderJob() {
+  const j = state.job;
+  $('job').hidden = !j.title;
+  if (!j.title) return;
+  $('job-title').textContent = j.running ? j.title + '…' : (j.error ? 'Something went wrong' : 'Done');
+  const bar = $('job-bar');
+  if (j.running && !j.total) bar.removeAttribute('value');
+  else { bar.max = Math.max(j.total, 1); bar.value = j.running ? j.done : bar.max; }
+  show($('job-note'), j.error || j.note, j.error ? 'bad' : 'good');
+  const log = $('job-log'), text = j.log.join('\n');
+  if (log.textContent !== text) { log.textContent = text; log.scrollTop = log.scrollHeight; }
+}
+async function start(id, launch) {
+  try { await api('play', { id, launch }); } catch (e) { alert(e.message); }
+  refresh();
+}
+
+$('join-btn').onclick = async () => {
+  show($('join-msg'), '');
+  try { await api('join', { url: $('join-url').value }); $('join-url').value = ''; }
+  catch (e) { show($('join-msg'), e.message, 'bad'); }
+  refresh();
+};
+$('join-url').onkeydown = e => { if (e.key === 'Enter') $('join-btn').click(); };
+$('mc-dir-save').onclick = async () => {
+  try { await api('minecraft-dir', { dir: $('mc-dir').value }); hostLoaded = false; show($('mc-dir-msg'), ''); }
+  catch (e) { show($('mc-dir-msg'), e.message, 'warn small'); }
+  refresh();
+};
+
+// ---- share tab ----
+function pickVersion(id) {
+  const v = state.versions.find(v => v.id === id);
+  if (!v) return;
+  $('h-loader').value = v.loader; $('h-mc').value = v.minecraft; $('h-lv').value = v.loaderVersion;
+}
+function loadHostForm() {
+  const h = state.host;
+  $('h-dir').value = h.gameDir || ''; $('h-name').value = h.name || '';
+  $('h-port').value = h.port; $('h-strict').checked = !!h.strict;
+  for (const c of document.querySelectorAll('.checks input')) c.checked = (h.dirs || []).includes(c.value);
+
+  const vs = $('h-version');
+  vs.replaceChildren(el('option', { value: '', textContent: state.versions.length ? 'Choose…' : 'No installed versions found; fill in below' }));
+  for (const v of state.versions) vs.append(el('option', { value: v.id, textContent: v.id }));
+  if (h.versionId && state.versions.some(v => v.id === h.versionId)) vs.value = h.versionId;
+  if (h.loader) { $('h-loader').value = h.loader; $('h-mc').value = h.minecraft; $('h-lv').value = h.loaderVersion; }
+  else if (vs.value) pickVersion(vs.value);
+
+  const ps = $('h-profile');
+  ps.replaceChildren(el('option', { value: '', textContent: 'Choose…' }));
+  state.profiles.forEach((p, i) => ps.append(el('option', { value: i, textContent: p.name + '  (' + p.versionId + ')' })));
+  $('profile-field').hidden = state.profiles.length === 0;
+}
+$('h-profile').onchange = e => {
+  const p = state.profiles[e.target.value];
+  if (!p) return;
+  $('h-dir').value = p.gameDir;
+  if (!$('h-name').value) $('h-name').value = p.name;
+  if (state.versions.some(v => v.id === p.versionId)) { $('h-version').value = p.versionId; pickVersion(p.versionId); }
+};
+$('h-version').onchange = e => pickVersion(e.target.value);
+$('h-loader').onchange = $('h-mc').oninput = $('h-lv').oninput = () => {
+  // Hand-edited loader details no longer describe the chosen installed version.
+  const v = state.versions.find(v => v.id === $('h-version').value);
+  if (v && (v.loader !== $('h-loader').value || v.minecraft !== $('h-mc').value.trim() || v.loaderVersion !== $('h-lv').value.trim()))
+    $('h-version').value = '';
+};
+function hostForm() {
+  return {
+    gameDir: $('h-dir').value.trim(), name: $('h-name').value, versionId: $('h-version').value,
+    loader: $('h-loader').value, minecraft: $('h-mc').value.trim(),
+    loaderVersion: $('h-loader').value === 'vanilla' ? '' : $('h-lv').value.trim(),
+    dirs: [...document.querySelectorAll('.checks input:checked')].map(c => c.value),
+    strict: $('h-strict').checked, port: +$('h-port').value || 25580,
+  };
+}
+async function hostAction(btn, path, extra, done) {
+  show($('h-msg'), '');
+  btn.disabled = true;
+  try { done(await api(path, Object.assign({ host: hostForm() }, extra))); }
+  catch (e) { show($('h-msg'), e.message, 'bad'); }
+  btn.disabled = false;
+  refresh();
+}
+$('h-preview').onclick = e => {
+  $('h-preview-out').textContent = 'Reading your mods…';
+  hostAction(e.target, 'host/preview', {}, r => {
+    $('h-preview-out').textContent = `${r.mods} mods, ${r.files} files, ${fmtBytes(r.bytes)}. ` +
+      `${r.onModrinth} download from Modrinth, ${r.files - r.onModrinth} from you.`;
+  }).then(() => { if (!$('h-msg').hidden) $('h-preview-out').textContent = ''; });
+};
+$('h-share').onclick = e => hostAction(e.target, 'host/share', {}, () => {});
+$('h-stop').onclick = async () => { await api('host/stop', {}); refresh(); };
+$('h-export').onclick = e => hostAction(e.target, 'host/export', { dir: $('h-export-dir').value }, r => {
+  show($('h-msg'), `Exported ${r.files} files to ${r.dir} (${r.copied} copied; the rest download from Modrinth).`, 'good');
+});
+function renderShare() {
+  $('h-share').textContent = state.sharing ? 'Apply changes' : 'Start sharing';
+  $('h-stop').hidden = !state.sharing;
+  const box = $('h-urls');
+  box.hidden = !state.sharing;
+  if (!state.sharing) return;
+  const sig = state.shareURLs.join();
+  if (box.dataset.sig === sig) return;
+  box.dataset.sig = sig;
+  box.replaceChildren(el('div', { className: 'good', textContent: 'Sharing. Give your friends one of these addresses:' }));
+  for (const u of state.shareURLs) {
+    const copy = el('button', { textContent: 'Copy' });
+    copy.onclick = () => navigator.clipboard.writeText(u).then(() => { copy.textContent = 'Copied'; });
+    box.append(el('div', { className: 'row', style: 'margin-top:8px' }, el('code', { className: 'url', textContent: u }), copy));
+  }
+  if (!state.shareURLs.length) box.append(el('div', { className: 'warn', textContent: 'No network address found on this computer.' }));
+}
+
+async function refresh() {
+  try { state = await api('state'); }
+  catch (e) { show($('join-msg'), e.message, 'bad'); return; }
+  $('ver').textContent = 'v' + state.version;
+  if (document.activeElement !== $('mc-dir')) $('mc-dir').value = state.minecraftDir;
+  if (!state.minecraftDirFound)
+    show($('mc-dir-msg'), 'This folder does not exist yet. Run the Minecraft Launcher once, or point this at its data folder.', 'warn small');
+  if (!hostLoaded) { loadHostForm(); hostLoaded = true; }
+  renderPacks(); renderJob(); renderShare();
+}
+refresh();
+setInterval(refresh, 1000);
+</script>
+</body>
+</html>
