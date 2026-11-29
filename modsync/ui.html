@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>modsync</title>
+<title>The Psychos</title>
 <style>
   :root {
     --bg: #14171a; --panel: #1d2226; --line: #2e363c; --text: #e8ecee; --dim: #94a0a8;
@@ -18,7 +18,7 @@
     font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
   main { max-width: 760px; margin: 0 auto; padding: 24px 16px 64px; }
   header { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
-  h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
+  h1 { font-size: 24px; margin: 0; letter-spacing: 0.04em; text-transform: uppercase; font-weight: 800; color: var(--accent); }
   h2 { font-size: 16px; margin: 0 0 10px; }
   .dim { color: var(--dim); }
   .small { font-size: 13px; }
@@ -56,7 +56,8 @@
 <body>
 <main>
   <header>
-    <h1>modsync</h1>
+    <h1>The Psychos</h1>
+    <span class="dim small">mod sync launcher</span>
     <span class="dim small" id="ver"></span>
     <nav>
       <button id="tab-play" class="on">Play</button>
@@ -165,7 +166,7 @@ async function api(path, body) {
     headers: { 'X-Token': token, 'Content-Type': 'application/json' },
     body: body ? JSON.stringify(body) : undefined,
   });
-  const j = await r.json().catch(() => ({ error: 'Lost contact with modsync. Is it still running?' }));
+  const j = await r.json().catch(() => ({ error: 'Lost contact with The Psychos. Is it still running?' }));
   if (!r.ok) throw new Error(j.error || 'Request failed');
   return j;
 }

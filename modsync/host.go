@@ -124,7 +124,7 @@ func shareHandler(c HostConfig, s *Scanner) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		fmt.Fprintf(w, "modsync pack %q. Paste this address into modsync's Play tab.\n", c.Name)
+		fmt.Fprintf(w, "%s pack %q. Paste this address into the Play tab of %s.\n", appName, c.Name, appName)
 	})
 	return mux
 }

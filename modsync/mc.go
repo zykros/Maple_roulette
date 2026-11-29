@@ -50,7 +50,7 @@ func appDir() string {
 		home, _ := os.UserHomeDir()
 		c = filepath.Join(home, ".config")
 	}
-	return filepath.Join(c, "modsync")
+	return filepath.Join(c, "ThePsychos")
 }
 
 // VersionInfo describes one entry under .minecraft/versions.

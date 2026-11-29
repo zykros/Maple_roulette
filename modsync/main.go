@@ -1,4 +1,4 @@
-// modsync keeps friends' Minecraft mods identical to the host's.
+// The Psychos launcher (internally "modsync") keeps friends' Minecraft mods identical to the host's.
 package main
 
 import (
@@ -11,13 +11,16 @@ import (
 
 const version = "0.1.0"
 
-const usage = `modsync ` + version + ` - keep your friends' Minecraft mods in sync with yours
+// appName is the name shown to people; internal identifiers stay "modsync".
+const appName = "The Psychos"
 
-  modsync                     open the app in your browser
-  modsync share [flags]       share your mods (host)
-  modsync export [flags] DIR  write a static pack to upload to a web host
-  modsync play URL            sync a pack and open the Minecraft Launcher
-  modsync sync URL            sync only
+const usage = appName + ` ` + version + ` - keep your friends' Minecraft mods in sync with yours
+
+  thepsychos                     open the app in your browser
+  thepsychos share [flags]       share your mods (host)
+  thepsychos export [flags] DIR  write a static pack to upload to a web host
+  thepsychos play URL            sync a pack and open the Minecraft Launcher
+  thepsychos sync URL            sync only
 
 Flags for share/export:
   -dir PATH       game folder containing mods/ (default: your .minecraft)
@@ -74,7 +77,7 @@ func run(args []string) error {
 		}
 		if args[0] == "export" {
 			if fs.NArg() != 1 {
-				return fmt.Errorf("usage: modsync export [flags] DIR")
+				return fmt.Errorf("usage: thepsychos export [flags] DIR")
 			}
 			if err := c.normalize(); err != nil {
 				return err
@@ -104,7 +107,7 @@ func run(args []string) error {
 		return nil
 	case "play", "sync":
 		if len(args) != 2 {
-			return fmt.Errorf("usage: modsync %s URL", args[0])
+			return fmt.Errorf("usage: thepsychos %s URL", args[0])
 		}
 		jp, err := a.join(args[1])
 		if err != nil {

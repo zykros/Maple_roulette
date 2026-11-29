@@ -254,7 +254,7 @@ func (a *App) state() map[string]any {
 	j.Log = append([]string{}, j.Log...)
 	_, mcErr := os.Stat(mc)
 	return map[string]any{
-		"version": version, "minecraftDir": mc, "minecraftDirFound": mcErr == nil,
+		"version": version, "appName": appName, "minecraftDir": mc, "minecraftDirFound": mcErr == nil,
 		"versions": append([]VersionInfo{}, listVersions(mc)...), "profiles": append([]LauncherProfile{}, readProfiles(mc)...),
 		"host": host, "sharing": a.sharing != nil, "shareURLs": urls,
 		"packs": packs, "job": j,
@@ -405,7 +405,7 @@ func (a *App) runUI(open bool) error {
 		return err
 	}
 	url := fmt.Sprintf("http://%s/#%s", ln.Addr(), token)
-	fmt.Println("modsync is running. If your browser did not open, go to:")
+	fmt.Println(appName + " is running. If your browser did not open, go to:")
 	fmt.Println("  " + url)
 	fmt.Println("Keep this window open while you use it; close it to quit.")
 	if open {

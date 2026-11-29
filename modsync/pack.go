@@ -73,7 +73,7 @@ func validPath(p string) bool {
 
 func (p *Pack) validate() error {
 	if p.Format != 1 {
-		return fmt.Errorf("unsupported pack format %d (update modsync?)", p.Format)
+		return fmt.Errorf("unsupported pack format %d (update "+appName+"?)", p.Format)
 	}
 	if p.ID == "" || !isSafeName(p.ID) {
 		return errors.New("pack has a missing or invalid id")

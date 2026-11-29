@@ -56,7 +56,7 @@ func fetchPack(rawURL string) (*Pack, string, error) {
 	defer resp.Body.Close()
 	var p Pack
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 32<<20)).Decode(&p); err != nil {
-		return nil, "", errors.New("the address did not return a modsync pack")
+		return nil, "", errors.New("the address did not return a " + appName + " pack")
 	}
 	if err := p.validate(); err != nil {
 		return nil, "", err

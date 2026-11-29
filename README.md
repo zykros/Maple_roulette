@@ -20,4 +20,4 @@ The reveal shows a job-type emoji by default. To show a portrait instead, add an
 
 ## Also in this repository
 
-[`modsync/`](modsync/) is an unrelated tool: a Minecraft launcher companion that keeps friends' mods in sync with yours. See its README.
+[`modsync/`](modsync/) is an unrelated tool, **The Psychos** launcher: a Minecraft launcher companion that keeps friends' mods in sync with yours. See its README.
