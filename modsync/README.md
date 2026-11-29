@@ -31,9 +31,17 @@ Besides `mods`, you can also share `config`, `resourcepacks` and `shaderpacks`. 
 2. Close the Minecraft Launcher, then press **Sync & Play**.
 3. In the Minecraft Launcher, the profile named after the pack is selected. Press Play.
 
+Opening The Psychos also syncs every pack you have added, so mods are current before you reach the Minecraft Launcher. If the host is not sharing at that moment, it says so and keeps the mods from the last sync.
+
 Only add packs from people you trust. Mods are programs that run on your computer.
 
 Unsigned downloads trigger a warning the first time: on Windows choose *More info → Run anyway*; on macOS right-click the file and choose *Open* (and run `chmod +x` on it first if needed).
+
+## Updates
+
+When opened, The Psychos checks this repository's GitHub releases and replaces itself with the newest version before the window appears. The download is checked against the release's `SHA256SUMS.txt` and test-run before it is swapped in; if anything fails, the current version keeps running. Set the environment variable `MODSYNC_NO_UPDATE=1` to turn this off.
+
+To ship an update to everyone, push a tag one version higher than the last (for example `modsync-v0.3.0`). The release must be publicly downloadable, so the repository has to be public.
 
 ## Command line
 
@@ -59,6 +67,6 @@ go build -o thepsychos .
 
 The source folder, Go module and a few internal file names keep the working name `modsync`.
 
-Pushing a tag named `modsync-v0.1.0` (any version) makes GitHub Actions build Windows, macOS and Linux binaries and attach them to a release.
+Pushing a tag named `modsync-v1.2.3` (three numbers) makes GitHub Actions build Windows, macOS and Linux binaries and attach them to a release.
 
 Not affiliated with Mojang or Microsoft.

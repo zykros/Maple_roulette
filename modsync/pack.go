@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-const userAgent = "modsync/" + version
+var userAgent = "modsync/" + version
 
 // Folders a pack is allowed to touch inside a game directory. "mods" is
 // always shared; the rest are opt-in on the host side.

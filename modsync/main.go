@@ -9,12 +9,13 @@ import (
 	"strings"
 )
 
-const version = "0.1.0"
+// version is replaced at release build time with the release tag's version.
+var version = "0.2.0"
 
 // appName is the name shown to people; internal identifiers stay "modsync".
 const appName = "The Psychos"
 
-const usage = appName + ` ` + version + ` - keep your friends' Minecraft mods in sync with yours
+const usage = ` - keep your friends' Minecraft mods in sync with yours
 
   thepsychos                     open the app in your browser
   thepsychos share [flags]       share your mods (host)
@@ -29,6 +30,9 @@ Flags for share/export:
   -with LIST      extra folders to share: config,resourcepacks,shaderpacks
   -strict         friends' extra mods are moved out of the way
   -port N         port to share on (default 25580)
+
+Opening the app updates it to the newest release and syncs your packs.
+Set MODSYNC_NO_UPDATE=1 to keep the current version.
 `
 
 func main() {
@@ -41,6 +45,9 @@ func main() {
 func run(args []string) error {
 	a := newApp()
 	if len(args) == 0 {
+		if selfUpdate(args) {
+			return nil
+		}
 		return a.runUI(true)
 	}
 	cliProgress := Progress{Log: func(s string) { fmt.Println(s) }}
@@ -123,6 +130,6 @@ func run(args []string) error {
 		fmt.Println(version)
 		return nil
 	}
-	fmt.Print(usage)
+	fmt.Print(appName + " " + version + usage)
 	return nil
 }

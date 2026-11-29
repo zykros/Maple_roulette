@@ -207,8 +207,10 @@ func readProfiles(mcDir string) []LauncherProfile {
 }
 
 // writeProfile adds or updates modsync's profile for a pack in the official
-// launcher, leaving every other profile and setting untouched.
-func writeProfile(mcDir string, pack *Pack, gameDir string) error {
+// launcher, leaving every other profile and setting untouched. With
+// selectIt the profile also becomes the launcher's pre-selected one;
+// without it, a profile that is already correct is not rewritten at all.
+func writeProfile(mcDir string, pack *Pack, gameDir string, selectIt bool) error {
 	wrote := false
 	for i, name := range profileFiles {
 		p := filepath.Join(mcDir, name)
@@ -236,10 +238,16 @@ func writeProfile(mcDir string, pack *Pack, gameDir string) error {
 			prof = map[string]any{"created": now, "icon": "Crafting_Table", "type": "custom"}
 			profiles[key] = prof
 		}
+		if !selectIt && prof["name"] == pack.Name && prof["gameDir"] == gameDir && prof["lastVersionId"] == pack.VersionID {
+			wrote = true
+			continue
+		}
 		prof["name"] = pack.Name
 		prof["gameDir"] = gameDir
 		prof["lastVersionId"] = pack.VersionID
-		prof["lastUsed"] = now // makes it the pre-selected profile
+		if selectIt || prof["lastUsed"] == nil {
+			prof["lastUsed"] = now // the most recently used profile is pre-selected
+		}
 		out, _ := json.MarshalIndent(doc, "", "  ")
 		if err := os.MkdirAll(mcDir, 0o755); err != nil {
 			return err

@@ -202,7 +202,7 @@ func TestWriteProfilePreservesOthers(t *testing.T) {
 		`{"profiles":{"abc":{"name":"Mine","lastVersionId":"1.20.1","custom":12345678901234567890}},"settings":{"keepLauncherOpen":true},"version":3}`)
 	pack := &Pack{ID: "p1", Name: "Friends", VersionID: "fabric-loader-0.16.9-1.21.1"}
 	for i := 0; i < 2; i++ {
-		if err := writeProfile(mc, pack, "/games/p1"); err != nil {
+		if err := writeProfile(mc, pack, "/games/p1", true); err != nil {
 			t.Fatal(err)
 		}
 	}

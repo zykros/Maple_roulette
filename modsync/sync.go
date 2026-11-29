@@ -51,7 +51,7 @@ func fetchPack(rawURL string) (*Pack, string, error) {
 	}
 	resp, err := httpGet(manifest)
 	if err != nil {
-		return nil, "", fmt.Errorf("could not reach the pack: %w", err)
+		return nil, "", fmt.Errorf("%w: %v", errUnreachable, err)
 	}
 	defer resp.Body.Close()
 	var p Pack
@@ -63,6 +63,9 @@ func fetchPack(rawURL string) (*Pack, string, error) {
 	}
 	return &p, base, nil
 }
+
+// errUnreachable marks a pack whose host did not answer (offline, not broken).
+var errUnreachable = errors.New("could not reach the pack")
 
 type instanceState struct {
 	Files map[string]string `json:"files"` // path -> sha512 modsync last installed

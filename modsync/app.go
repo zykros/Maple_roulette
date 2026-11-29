@@ -117,9 +117,9 @@ func countMods(p *Pack) int {
 	return n
 }
 
-// play syncs a joined pack, installs its loader, registers the launcher
-// profile and (optionally) opens the Minecraft Launcher.
-func (a *App) play(id string, launch bool, pr Progress) (string, error) {
+// syncPack brings one joined pack fully up to date: files, mod loader and
+// launcher profile.
+func (a *App) syncPack(id string, selectIt bool, pr Progress) (*Pack, error) {
 	a.mu.Lock()
 	var url string
 	for _, p := range a.set.Packs {
@@ -130,39 +130,83 @@ func (a *App) play(id string, launch bool, pr Progress) (string, error) {
 	mcDir := a.set.MinecraftDir
 	a.mu.Unlock()
 	if url == "" {
-		return "", errors.New("unknown pack")
+		return nil, errors.New("unknown pack")
 	}
 	pr.log("Checking %s", url)
 	pack, base, err := fetchPack(url)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if pack.ID != id {
-		return "", errors.New("that address now serves a different pack; remove it and add it again if you trust it")
+		return nil, errors.New("that address now serves a different pack; remove it and add it again if you trust it")
 	}
 	dir := a.instanceDir(pack.ID)
 	res, err := syncInstance(pack, base, dir, pr)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	pr.log("Mods in sync: %d downloaded, %d removed, %d already up to date", res.Downloaded, res.Removed, res.Unchanged)
 	if err := ensureLoader(mcDir, pack, func(s string) { pr.log("%s", s) }); err != nil {
-		return "", err
+		return nil, err
 	}
-	if err := writeProfile(mcDir, pack, dir); err != nil {
-		return "", err
+	if err := writeProfile(mcDir, pack, dir, selectIt); err != nil {
+		return nil, err
 	}
 	a.mu.Lock()
 	jp := a.remember(pack, url)
 	jp.LastSync = time.Now().Format(time.RFC3339)
 	a.save()
 	a.mu.Unlock()
+	return pack, nil
+}
+
+// play syncs a joined pack and (optionally) opens the Minecraft Launcher.
+func (a *App) play(id string, launch bool, pr Progress) (string, error) {
+	pack, err := a.syncPack(id, true, pr)
+	if err != nil {
+		return "", err
+	}
 	note := fmt.Sprintf("Ready. In the Minecraft Launcher pick the profile “%s” and press Play.", pack.Name)
 	if launch {
 		if err := launchOfficialLauncher(); err != nil {
 			note = fmt.Sprintf("Synced. Open the Minecraft Launcher yourself, pick the profile “%s” and press Play.", pack.Name)
 		} else {
 			pr.log("Opened the Minecraft Launcher")
+		}
+	}
+	return note, nil
+}
+
+// autoSync brings every joined pack up to date, as done when the app opens.
+// A host that is not sharing right now is reported, not treated as a failure.
+func (a *App) autoSync(pr Progress) (string, error) {
+	a.mu.Lock()
+	packs := append([]JoinedPack{}, a.set.Packs...)
+	a.mu.Unlock()
+	var offline, failed []string
+	synced := 0
+	for _, p := range packs {
+		pr.log("== %s ==", p.Name)
+		_, err := a.syncPack(p.ID, false, pr)
+		switch {
+		case err == nil:
+			synced++
+		case errors.Is(err, errUnreachable):
+			pr.log("Host is offline. Keeping the mods from the last sync.")
+			offline = append(offline, p.Name)
+		default:
+			pr.log("Failed: %v", err)
+			failed = append(failed, p.Name+": "+err.Error())
+		}
+	}
+	if len(failed) > 0 {
+		return "", errors.New(strings.Join(failed, "\n"))
+	}
+	note := "Everything is up to date."
+	if len(offline) > 0 {
+		note = fmt.Sprintf("Host offline for %s. Using the mods from the last sync.", strings.Join(offline, ", "))
+		if synced > 0 {
+			note = fmt.Sprintf("%d up to date. %s", synced, note)
 		}
 	}
 	return note, nil
@@ -408,6 +452,9 @@ func (a *App) runUI(open bool) error {
 	fmt.Println(appName + " is running. If your browser did not open, go to:")
 	fmt.Println("  " + url)
 	fmt.Println("Keep this window open while you use it; close it to quit.")
+	if len(a.set.Packs) > 0 {
+		a.startJob("Syncing", a.autoSync)
+	}
 	if open {
 		openBrowser(url)
 	}
